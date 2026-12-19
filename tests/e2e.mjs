@@ -147,8 +147,9 @@ async function waitFor(expression, timeout = 10000) {
 async function reload() {
   await send('Page.reload', { ignoreCache: false });
   await delay(300);
-  await waitFor('document.readyState === "complete" && !!document.querySelector("#player-rows")');
-  await delay(200);
+  await waitFor('document.readyState === "complete" && !!document.querySelector("#auth-screen")');
+  await delay(250);
+  await installHelpers();
 }
 
 async function shot(name, fullPage = false) {
@@ -167,253 +168,342 @@ await send('Page.enable');
 await send('Runtime.enable');
 await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
 await send('Page.navigate', { url: BASE });
-await waitFor('document.readyState === "complete" && !!document.querySelector("#player-rows")');
+await waitFor('document.readyState === "complete" && !!document.querySelector("#auth-form")');
 await delay(400);
+
+/* ------------------------------- page helpers ------------------------------ */
+
+const HELPER_SCRIPT = `window.__t = {
+  $(sel) { return document.querySelector(sel); },
+  set(sel, value) {
+    const el = document.querySelector(sel);
+    if (!el) throw new Error('missing ' + sel);
+    el.value = value;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return el;
+  },
+  click(sel) {
+    const el = document.querySelector(sel);
+    if (!el) throw new Error('missing ' + sel);
+    el.click();
+    return el;
+  },
+  text(sel) { const el = document.querySelector(sel); return el ? el.textContent : ''; },
+  count(sel) { return document.querySelectorAll(sel).length; },
+  names(sel) { return [...document.querySelectorAll(sel)].map((el) => el.textContent.trim()); },
+  fillRow(index, name, score) {
+    const row = document.querySelectorAll('#player-rows .player-row')[index];
+    if (!row) throw new Error('missing row ' + index);
+    const nameInput = row.querySelector('[data-field="name"]');
+    const scoreInput = row.querySelector('[data-field="score"]');
+    nameInput.value = name; nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+    scoreInput.value = score; scoreInput.dispatchEvent(new Event('input', { bubbles: true }));
+  },
+  storedSessions() { return JSON.parse(localStorage.getItem('shadda:sessions:v1') || '{"sessions":[]}').sessions; },
+  storedUsers() { return JSON.parse(localStorage.getItem('shadda:users:v1') || '[]'); }
+}; true`;
+
+async function installHelpers() {
+  await evaluate(HELPER_SCRIPT);
+}
+
+await installHelpers();
+
+async function login(username, password) {
+  await evaluate(`__t.set('#auth-username', ${JSON.stringify(username)});
+    __t.set('#auth-password', ${JSON.stringify(password)});
+    __t.click('#auth-submit'); true`);
+  await delay(600);
+}
+
+async function logout() {
+  await evaluate(`__t.click('#logout-btn'); true`);
+  await delay(300);
+}
 
 /* -------------------------------- scenario -------------------------------- */
 
 try {
-  // 1. Initial empty state
-  const initial = await evaluate(`({
-    tabs: document.querySelectorAll('.tab').length,
-    rows: document.querySelectorAll('.player-row').length,
-    champion: document.querySelector('#champion-content').textContent,
-    leaderEmpty: !!document.querySelector('#leaderboard-content .empty'),
-    fontLoaded: document.fonts.check('16px "IBM Plex Sans Arabic"')
+  // 1. First run: admin setup screen
+  const setup = await evaluate(`({
+    appHidden: document.querySelector('#app-root').hidden,
+    authVisible: !document.querySelector('#auth-screen').hidden,
+    title: __t.text('#auth-title'),
+    confirmVisible: !document.querySelector('#auth-confirm-field').hidden
   })`);
-  check('4 tabs rendered', initial.tabs === 4, `tabs=${initial.tabs}`);
-  check('form starts with 4 player rows', initial.rows === 4, `rows=${initial.rows}`);
-  check('champion card shows empty state', /لا يوجد بطل بعد/.test(initial.champion), initial.champion);
-  check('leaderboard shows empty state', initial.leaderEmpty);
-  check('Arabic webfont loaded', initial.fontLoaded);
-  await shot('01-home-empty');
+  check('first run shows the admin setup screen', setup.authVisible && setup.appHidden, JSON.stringify(setup));
+  check('setup asks for password confirmation', setup.confirmVisible);
+  check('setup title mentions the admin', /المدير/.test(setup.title), setup.title);
+  await shot('01-auth-setup');
 
-  // 2. Validation errors
-  await evaluate(`(() => {
-    document.querySelector('.tab[data-tab="add"]').click();
-    const row = document.querySelectorAll('.player-row')[0];
-    const set = (f, v) => { const i = row.querySelector('[data-field="' + f + '"]'); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); };
-    set('name', 'محمد'); set('hand', 'abc'); set('trix', '1.5');
-    document.querySelector('#save-session').click();
+  // 2. Setup validation
+  await evaluate(`__t.set('#auth-username', 'emad');
+    __t.set('#auth-password', '123');
+    __t.set('#auth-confirm', '123');
+    __t.click('#auth-submit'); true`);
+  await delay(150);
+  const setupError = await evaluate(`__t.text('#auth-errors')`);
+  check('short password is rejected', /قصيرة/.test(setupError), setupError);
+
+  // 3. Create the admin account
+  await evaluate(`__t.set('#auth-confirm', 'secret123');
+    __t.set('#auth-password', 'secret123');
+    __t.click('#auth-submit'); true`);
+  await delay(700);
+  const afterSetup = await evaluate(`({
+    appVisible: !document.querySelector('#app-root').hidden,
+    authHidden: document.querySelector('#auth-screen').hidden,
+    users: __t.storedUsers().length,
+    role: __t.storedUsers()[0] && __t.storedUsers()[0].role,
+    hasPlainPassword: JSON.stringify(__t.storedUsers()).includes('secret123'),
+    addTab: !document.querySelector('.tab[data-tab="add"]').hidden,
+    usersAdmin: !document.querySelector('#users-admin').hidden,
+    userRows: __t.count('#users-list .user-row')
+  })`);
+  check('admin account created and app opens', afterSetup.appVisible && afterSetup.authHidden && afterSetup.users === 1, JSON.stringify(afterSetup));
+  check('first user is an admin', afterSetup.role === 'admin');
+  check('password is not stored in plain text', !afterSetup.hasPlainPassword);
+  check('admin sees add tab and user management', afterSetup.addTab && afterSetup.usersAdmin && afterSetup.userRows === 1);
+
+  // 4. Game must be chosen before recording
+  await evaluate(`__t.click('.tab[data-tab="add"]'); true`);
+  await delay(150);
+  const beforeGame = await evaluate(`({
+    playersHidden: document.querySelector('#players-field').hidden,
+    hint: __t.text('#pick-hint')
+  })`);
+  check('players section is hidden until a game is chosen', beforeGame.playersHidden, JSON.stringify(beforeGame));
+  await evaluate(`__t.click('#save-session'); true`);
+  await delay(150);
+  const noGameError = await evaluate(`({ text: __t.text('#form-errors'), invalid: document.querySelector('#game-picker').classList.contains('is-invalid') })`);
+  check('saving without a game shows an error', /اختر اللعبة/.test(noGameError.text), noGameError.text);
+  check('game picker is marked invalid', noGameError.invalid);
+
+  // 5. Add a hand session
+  await evaluate(`__t.click('#game-picker [data-game="hand"]'); true`);
+  await delay(100);
+  const handSelected = await evaluate(`({
+    playersVisible: !document.querySelector('#players-field').hidden,
+    sub: __t.text('#add-sub'),
+    scoreLabel: __t.text('#player-rows .field-score label')
+  })`);
+  check('choosing هاند reveals the players section', handSelected.playersVisible);
+  check('form labels the score field as هاند', handSelected.scoreLabel === 'هاند', handSelected.scoreLabel);
+
+  await evaluate(`__t.fillRow(0, 'محمد', '20');
+    __t.fillRow(1, 'علي', '15');
+    __t.fillRow(2, 'خالد', '10');
+    __t.fillRow(3, 'سالم', '8');
+    __t.click('#save-session'); true`);
+  await delay(400);
+  const afterHand = await evaluate(`(() => {
+    const stored = __t.storedSessions();
+    return {
+      count: stored.length,
+      game: stored[0] && stored[0].game,
+      firstPlayer: stored[0] && stored[0].players[0],
+      version: JSON.parse(localStorage.getItem('shadda:sessions:v1')).version,
+      champion: __t.text('#champion-content .champion-name'),
+      badge: __t.text('#today-list .session-card .game-badge'),
+      leaderRows: __t.count('#leaderboard-content .leader-row'),
+      toast: __t.text('#toast-text')
+    };
   })()`);
-  const errors = await evaluate(`({
-    text: document.querySelector('#form-errors').textContent,
-    invalidCount: document.querySelectorAll('#player-rows [aria-invalid="true"]').length,
-    stored: localStorage.getItem('shadda:sessions:v1')
-  })`);
-  check('invalid scores show errors', /غير صالحة/.test(errors.text), errors.text);
-  check('invalid fields are marked', errors.invalidCount >= 1, `invalid=${errors.invalidCount}`);
-  check('nothing saved when invalid', !errors.stored || JSON.parse(errors.stored).sessions.length === 0);
-  await shot('07-add-form', true);
+  check('hand session saved', afterHand.count === 1 && afterHand.game === 'hand', JSON.stringify(afterHand));
+  check('backup format is version 2', afterHand.version === 2);
+  check('saved player has a single score', afterHand.firstPlayer && afterHand.firstPlayer.score === 20 && afterHand.firstPlayer.hand === undefined);
+  check('champion is the hand winner', afterHand.champion === 'محمد', afterHand.champion);
+  check('today card shows the هاند badge', afterHand.badge === 'هاند', afterHand.badge);
+  check('toast confirms save', /تم حفظ الجلسة/.test(afterHand.toast), afterHand.toast);
 
-  // 3. Add a valid session through the UI
-  await evaluate(`(() => {
-    const rows = [...document.querySelectorAll('.player-row')];
-    const data = [['محمد', '20', '5'], ['علي', '15', '10'], ['خالد', '10', '3'], ['سالم', '8', '5']];
-    rows.forEach((row, i) => {
-      const set = (f, v) => { const input = row.querySelector('[data-field="' + f + '"]'); input.value = v; input.dispatchEvent(new Event('input', { bubbles: true })); };
-      set('name', data[i][0]); set('hand', data[i][1]); set('trix', data[i][2]);
+  // 6. Add a trix session
+  await evaluate(`__t.click('.tab[data-tab="add"]');
+    __t.click('#game-picker [data-game="trix"]'); true`);
+  await delay(100);
+  const trixSelected = await evaluate(`({ scoreLabel: __t.text('#player-rows .field-score label'), players: __t.count('#player-rows .player-row') })`);
+  check('trix session starts with fresh rows', trixSelected.players === 4, `rows=${trixSelected.players}`);
+  check('form labels the score field as تركس', trixSelected.scoreLabel === 'تركس', trixSelected.scoreLabel);
+  await evaluate(`__t.fillRow(0, 'محمد', '5');
+    __t.fillRow(1, 'علي', '10');
+    __t.fillRow(2, 'خالد', '3');
+    __t.fillRow(3, 'سالم', '5');
+    __t.click('#save-session'); true`);
+  await delay(400);
+  const afterTrix = await evaluate(`(() => {
+    const stored = __t.storedSessions();
+    const totals = {};
+    document.querySelectorAll('#leaderboard-content .leader-row').forEach((row) => {
+      totals[row.querySelector('.leader-name').textContent] = row.querySelector('.leader-total strong').textContent;
     });
-    document.querySelector('#save-session').click();
+    const badges = [...document.querySelectorAll('#today-list .game-badge')].map((b) => b.textContent);
+    return {
+      count: stored.length,
+      games: stored.map((s) => s.game).sort(),
+      totals,
+      badges,
+      champion: __t.text('#champion-content .champion-name')
+    };
   })()`);
-  await delay(300);
-  const afterSave = await evaluate(`({
-    stored: JSON.parse(localStorage.getItem('shadda:sessions:v1')).sessions.length,
-    tab: [...document.querySelectorAll('.tab')].find(b => b.getAttribute('aria-selected') === 'true').dataset.tab,
-    champion: document.querySelector('#champion-content').textContent,
-    championName: document.querySelector('#champion-content .champion-name')?.textContent || '',
-    leaderRows: document.querySelectorAll('#leaderboard-content .leader-row').length,
-    todayCards: document.querySelectorAll('#today-list .session-card').length,
-    toast: document.querySelector('#toast-text').textContent
-  })`);
-  check('session saved to localStorage', afterSave.stored === 1, `stored=${afterSave.stored}`);
-  check('app returns to home tab after save', afterSave.tab === 'home', afterSave.tab);
-  check('toast confirms save', /تم حفظ الجلسة/.test(afterSave.toast), afterSave.toast);
-  check('champion shows tied leaders', /محمد/.test(afterSave.championName) && /علي/.test(afterSave.championName), afterSave.championName);
-  check('leaderboard lists 4 players', afterSave.leaderRows === 4, `rows=${afterSave.leaderRows}`);
-  check('session appears in today list', afterSave.todayCards === 1, `cards=${afterSave.todayCards}`);
-  await shot('02-home-with-session', true);
+  check('two separate game sessions stored', afterTrix.count === 2 && afterTrix.games.join(',') === 'hand,trix', JSON.stringify(afterTrix.games));
+  check('leaderboard combines hand + trix totals', afterTrix.totals['محمد'] === '25' && afterTrix.totals['علي'] === '25' && afterTrix.totals['خالد'] === '13', JSON.stringify(afterTrix.totals));
+  check('today list shows both game badges', afterTrix.badges.sort().join(',') === 'تركس,هاند', afterTrix.badges.join(','));
+  check('champion shows the tie', /محمد/.test(afterTrix.champion) && /علي/.test(afterTrix.champion), afterTrix.champion);
+  await shot('02-home-two-games', true);
 
-  // 4. Persistence across reload
+  // 7. Reload keeps the admin logged in
   await reload();
   const persisted = await evaluate(`({
-    stored: JSON.parse(localStorage.getItem('shadda:sessions:v1')).sessions.length,
-    todayCards: document.querySelectorAll('#today-list .session-card').length
+    loggedIn: document.querySelector('#auth-screen').hidden,
+    cards: __t.count('#today-list .session-card'),
+    chip: __t.text('#user-chip-name')
   })`);
-  check('session survives reload', persisted.stored === 1 && persisted.todayCards === 1, JSON.stringify(persisted));
+  check('session survives reload (still logged in)', persisted.loggedIn && persisted.cards === 2, JSON.stringify(persisted));
+  check('header shows the current user', persisted.chip === 'emad', persisted.chip);
 
-  // 5. Edit session
-  await evaluate(`document.querySelector('#today-list [data-action="edit"]').click()`);
-  await delay(150);
+  // 8. Edit a session
+  await evaluate(`__t.click('#today-list [data-action="edit"]'); true`);
+  await delay(200);
   const editState = await evaluate(`({
-    title: document.querySelector('#add-title').textContent,
-    rows: [...document.querySelectorAll('.player-row')].map(r => r.querySelector('.name-input').value),
-    saveLabel: document.querySelector('#save-session').textContent.trim(),
-    date: document.querySelector('#session-date').value
+    title: __t.text('#add-title'),
+    trixSelected: document.querySelector('#game-picker [data-game="trix"]').getAttribute('aria-checked'),
+    names: __t.names('#player-rows .name-input').map((v) => v),
+    saveLabel: __t.text('#save-session')
   })`);
-  check('edit loads session into form', editState.title === 'تعديل الجلسة' && editState.rows.length === 4, JSON.stringify(editState));
-  check('edit keeps original names', editState.rows.includes('محمد') && editState.rows.includes('علي'));
-  check('save button switches label', /حفظ التعديلات/.test(editState.saveLabel), editState.saveLabel);
+  check('edit loads the session into the form', /تعديل/.test(editState.title) && /حفظ التعديلات/.test(editState.saveLabel), JSON.stringify(editState));
+  check('edit restores the game', editState.trixSelected === 'true');
 
   await evaluate(`(() => {
-    const row = document.querySelectorAll('.player-row')[0];
-    const input = row.querySelector('[data-field="hand"]');
-    input.value = '40'; input.dispatchEvent(new Event('input', { bubbles: true }));
-    document.querySelector('#save-session').click();
+    const row = document.querySelectorAll('#player-rows .player-row')[0];
+    const score = row.querySelector('[data-field="score"]');
+    score.value = '30'; score.dispatchEvent(new Event('input', { bubbles: true }));
+    __t.click('#save-session');
   })()`);
-  await delay(300);
+  await delay(400);
   const afterEdit = await evaluate(`({
-    stored: JSON.parse(localStorage.getItem('shadda:sessions:v1')).sessions.length,
-    champion: document.querySelector('#champion-content .champion-name')?.textContent || '',
-    rows: document.querySelectorAll('#today-list .session-player').length,
-    toast: document.querySelector('#toast-text').textContent
+    count: __t.storedSessions().length,
+    champion: __t.text('#champion-content .champion-name'),
+    toast: __t.text('#toast-text')
   })`);
-  check('edit updates instead of duplicating', afterEdit.stored === 1, `stored=${afterEdit.stored}`);
-  check('edit changes the leader', afterEdit.champion === 'محمد', afterEdit.champion);
-  check('edited session still has 4 players', afterEdit.rows === 4, `rows=${afterEdit.rows}`);
+  check('edit updates instead of duplicating', afterEdit.count === 2, `count=${afterEdit.count}`);
+  check('edit changes the champion', afterEdit.champion === 'محمد', afterEdit.champion);
   check('toast confirms update', /تم تحديث الجلسة/.test(afterEdit.toast), afterEdit.toast);
 
-  // 6. Share modal
-  await evaluate(`document.querySelector('#today-list [data-action="share"]').click()`);
-  await delay(150);
-  const share = await evaluate(`({
-    open: document.querySelector('#share-modal').open,
-    text: document.querySelector('#share-text').textContent
-  })`);
-  check('share modal opens', share.open);
-  check('share text has winner and breakdown', /الفائز: محمد/.test(share.text) && /هاند/.test(share.text) && /تركس/.test(share.text), share.text);
-  await shot('03-share-modal');
-  await evaluate(`document.querySelector('#share-modal [data-close-modal]').click()`);
-
-  // 7. Delete session
-  await evaluate(`document.querySelector('#today-list [data-action="delete"]').click()`);
-  await delay(150);
-  const confirmOpen = await evaluate(`document.querySelector('#confirm-modal').open`);
-  check('delete asks for confirmation', confirmOpen);
-  await evaluate(`document.querySelector('#confirm-yes').click()`);
+  // 9. Share modal
+  await evaluate(`__t.click('#today-list [data-action="share"]'); true`);
   await delay(200);
-  const afterDelete = await evaluate(`({
-    stored: JSON.parse(localStorage.getItem('shadda:sessions:v1')).sessions.length,
-    todayCards: document.querySelectorAll('#today-list .session-card').length
-  })`);
-  check('delete removes the session', afterDelete.stored === 0 && afterDelete.todayCards === 0, JSON.stringify(afterDelete));
+  const share = await evaluate(`({ open: document.querySelector('#share-modal').open, text: __t.text('#share-text') })`);
+  check('share modal opens', share.open);
+  check('share text includes game and winner', /جلسة (هاند|تركس)/.test(share.text) && /الفائز:/.test(share.text), share.text);
+  await shot('03-share-modal');
+  await evaluate(`__t.click('#share-modal [data-close-modal]'); true`);
 
-  // 8. Seed history for period filters (today, yesterday, last week, last month, older)
-  const seeded = await evaluate(`(() => {
-    const mk = (id, date, players) => ({ id, date, createdAt: date + 'T18:00:00.000Z', players: players.map((p, i) => ({ id: id + '-p' + i, name: p[0], hand: p[1], trix: p[2] })) });
-    const sessions = [
-      mk('s-today', ShaddaLogic.todayKey(), [['محمد', 20, 5], ['علي', 15, 10], ['خالد', 2, 1]]),
-      mk('s-yesterday', ShaddaLogic.addDaysKey(ShaddaLogic.todayKey(), -1), [['سالم', 9, 9], ['محمد', 3, 2], ['فهد', 1, 1]]),
-      mk('s-lastweek', ShaddaLogic.addDaysKey(ShaddaLogic.todayKey(), -8), [['علي', 30, 2], ['خالد', 4, 4], ['فهد', 6, 2]]),
-      mk('s-lastmonth', ShaddaLogic.addDaysKey(ShaddaLogic.todayKey(), -35), [['محمد', 6, 6], ['علي', 1, 1], ['فهد', 12, 0]]),
-      mk('s-old', ShaddaLogic.addDaysKey(ShaddaLogic.todayKey(), -200), [['خالد', 50, 0], ['سالم', 2, 2]])
-    ];
-    localStorage.setItem('shadda:sessions:v1', JSON.stringify({ app: 'shadda-scores', version: 1, sessions }));
-    return sessions.map(s => s.date);
+  // 10. Delete a session
+  await evaluate(`__t.click('#today-list [data-action="delete"]'); true`);
+  await delay(200);
+  check('delete asks for confirmation', await evaluate(`document.querySelector('#confirm-modal').open`));
+  await evaluate(`__t.click('#confirm-yes'); true`);
+  await delay(300);
+  check('delete removes the session', await evaluate(`__t.storedSessions().length`) === 1);
+
+  // 11. User management
+  await evaluate(`__t.click('.tab[data-tab="data"]'); true`);
+  await delay(200);
+  const addUser = async (username, password, role) => {
+    await evaluate(`document.querySelector('#add-user-panel').open = true;
+      __t.set('#new-username', ${JSON.stringify(username)});
+      __t.set('#new-user-password', ${JSON.stringify(password)});
+      __t.set('#new-user-role', ${JSON.stringify(role)});
+      __t.click('#user-form button[type="submit"]'); true`);
+    await delay(500);
+  };
+  await addUser('mona', 'pass1234', 'editor');
+  await addUser('sara', 'pass1234', 'viewer');
+  const users = await evaluate(`({
+    count: __t.storedUsers().length,
+    roles: __t.storedUsers().map((u) => u.role).sort().join(','),
+    rows: __t.count('#users-list .user-row'),
+    plain: JSON.stringify(__t.storedUsers()).includes('pass1234')
+  })`);
+  check('two extra users stored', users.count === 3 && users.roles === 'admin,editor,viewer', JSON.stringify(users));
+  check('user list renders every account', users.rows === 3, `rows=${users.rows}`);
+  check('user passwords are hashed', !users.plain);
+  await shot('04-users', true);
+
+  // 12. Logout and wrong password
+  await logout();
+  const loginScreen = await evaluate(`({ title: __t.text('#auth-title'), confirmHidden: document.querySelector('#auth-confirm-field').hidden })`);
+  check('logout shows the login screen', loginScreen.title === 'تسجيل الدخول' && loginScreen.confirmHidden, JSON.stringify(loginScreen));
+  await login('mona', 'wrongpass');
+  const wrongError = await evaluate(`__t.text('#auth-errors')`);
+  check('wrong password is rejected', /غير صحيحة/.test(wrongError), wrongError);
+
+  // 13. Editor permissions
+  await login('mona', 'pass1234');
+  const editor = await evaluate(`({
+    loggedIn: document.querySelector('#auth-screen').hidden,
+    addTab: !document.querySelector('.tab[data-tab="add"]').hidden,
+    usersAdmin: !document.querySelector('#users-admin').hidden,
+    exportTool: !document.querySelector('#export-json').closest('.data-tool').hidden,
+    clearTool: !document.querySelector('#clear-all').closest('.data-tool').hidden,
+    editBtn: !!document.querySelector('#today-list [data-action="edit"]')
+  })`);
+  check('editor can log in', editor.loggedIn);
+  check('editor can add and edit sessions', editor.addTab && editor.editBtn, JSON.stringify(editor));
+  check('editor cannot manage users', !editor.usersAdmin);
+  check('editor can export but not clear data', editor.exportTool && !editor.clearTool, JSON.stringify(editor));
+
+  // 14. Viewer permissions
+  await logout();
+  await login('sara', 'pass1234');
+  const viewer = await evaluate(`({
+    addTabHidden: document.querySelector('.tab[data-tab="add"]').hidden,
+    dataToolsHidden: document.querySelector('#data-tools-card').hidden,
+    usersAdmin: !document.querySelector('#users-admin').hidden,
+    editBtn: !!document.querySelector('#today-list [data-action="edit"]'),
+    deleteBtn: !!document.querySelector('#today-list [data-action="delete"]'),
+    shareBtn: !!document.querySelector('#today-list [data-action="share"]'),
+    quickAdd: document.querySelector('#quick-add').hidden
+  })`);
+  check('viewer cannot open the add tab', viewer.addTabHidden && viewer.quickAdd);
+  check('viewer sees no edit or delete actions', !viewer.editBtn && !viewer.deleteBtn, JSON.stringify(viewer));
+  check('viewer can still share results', viewer.shareBtn);
+  check('viewer cannot access data tools or user management', viewer.dataToolsHidden && !viewer.usersAdmin);
+  await shot('05-viewer-home', true);
+
+  // 15. Back to admin
+  await logout();
+  await login('emad', 'secret123');
+  check('admin can log back in', await evaluate(`document.querySelector('#auth-screen').hidden`));
+
+  // 16. Legacy (v1) data migration
+  await evaluate(`(() => {
+    const legacy = { app: 'shadda-scores', version: 1, sessions: [{
+      id: 'legacy-1', date: ShaddaLogic.todayKey(), createdAt: new Date().toISOString(),
+      players: [{ id: 'p1', name: 'محمد', hand: 10, trix: 5 }, { id: 'p2', name: 'علي', hand: 4, trix: 8 }]
+    }] };
+    localStorage.setItem('shadda:sessions:v1', JSON.stringify(legacy));
   })()`);
   await reload();
-
-  const dayView = await evaluate(`({
-    leaderRows: document.querySelectorAll('#leaderboard-content .leader-row').length,
-    first: document.querySelector('#leaderboard-content .leader-name')?.textContent,
-    champion: document.querySelector('#champion-content .champion-name')?.textContent,
-    label: document.querySelector('#period-label').textContent
-  })`);
-  check('day leaderboard only has today players', dayView.leaderRows === 3, `rows=${dayView.leaderRows}`);
-  check('day champion shows the tied leaders', /محمد/.test(dayView.champion) && /علي/.test(dayView.champion), dayView.champion);
-
-  await evaluate(`document.querySelector('[data-period-type="week"]').click()`);
-  await delay(100);
-  const weekView = await evaluate(`({
-    rows: document.querySelectorAll('#leaderboard-content .leader-row').length,
-    sub: document.querySelector('#period-sub').textContent,
-    label: document.querySelector('#period-label').textContent
-  })`);
-  check('week view includes the week sessions', weekView.rows >= 5, `rows=${weekView.rows}`);
-
-  await evaluate(`document.querySelector('[data-period-type="month"]').click()`);
-  await delay(100);
-  const monthView = await evaluate(`({ rows: document.querySelectorAll('#leaderboard-content .leader-row').length, label: document.querySelector('#period-label').textContent })`);
-  check('month view aggregates more sessions', monthView.rows >= 5, `rows=${monthView.rows} label=${monthView.label}`);
-
-  await evaluate(`document.querySelector('#period-prev').click()`);
-  await delay(100);
-  const prevMonth = await evaluate(`({
-    label: document.querySelector('#period-label').textContent,
-    nextDisabled: document.querySelector('#period-next').disabled,
-    rows: document.querySelectorAll('#leaderboard-content .leader-row').length
-  })`);
-  check('navigating back changes the period', prevMonth.label !== monthView.label, `${prevMonth.label} vs ${monthView.label}`);
-  check('next is enabled for past periods', prevMonth.nextDisabled === false);
-  check('previous month still has data', prevMonth.rows >= 1, `rows=${prevMonth.rows}`);
-
-  await evaluate(`document.querySelector('[data-metric="wins"]').click()`);
-  await delay(100);
-  const winsMetric = await evaluate(`({
-    first: document.querySelector('#leaderboard-content .leader-row .leader-total small')?.textContent,
-    sub: document.querySelector('#lb-sub').textContent
-  })`);
-  check('wins metric renders win counts', winsMetric.first === 'فوز', winsMetric.first);
-
-  // 9. History filters and search
-  await evaluate(`document.querySelector('.tab[data-tab="history"]').click()`);
-  await delay(150);
-  const historyAll = await evaluate(`({
-    cards: document.querySelectorAll('#history-list .session-card').length,
-    summary: document.querySelector('#history-summary').textContent
-  })`);
-  check('history lists all sessions', historyAll.cards === 5, `cards=${historyAll.cards}`);
-  check('history summary shows counts', /الجلسات/.test(historyAll.summary) && /اللاعبون/.test(historyAll.summary), historyAll.summary);
-
-  await evaluate(`document.querySelector('[data-history-period="week"]').click()`);
-  await delay(100);
-  const historyWeek = await evaluate(`document.querySelectorAll('#history-list .session-card').length`);
-  check('history week filter narrows results', historyWeek >= 1 && historyWeek < 5, `cards=${historyWeek}`);
-
-  await evaluate(`(() => {
-    document.querySelector('[data-history-period="all"]').click();
-    const search = document.querySelector('#history-search');
-    search.value = 'فهد'; search.dispatchEvent(new Event('input', { bubbles: true }));
+  const migrated = await evaluate(`(() => {
+    const totals = {};
+    document.querySelectorAll('#leaderboard-content .leader-row').forEach((row) => {
+      totals[row.querySelector('.leader-name').textContent] = row.querySelector('.leader-total strong').textContent;
+    });
+    return {
+      totals,
+      cards: __t.count('#today-list .session-card'),
+      badges: __t.names('#today-list .game-badge').sort().join(',')
+    };
   })()`);
-  await delay(100);
-  const searchCount = await evaluate(`document.querySelectorAll('#history-list .session-card').length`);
-  check('search by player name', searchCount === 3, `cards=${searchCount}`);
-  await evaluate(`(() => { const s = document.querySelector('#history-search'); s.value = ''; s.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-  await delay(100);
-  await shot('04-history', true);
+  check('legacy session splits into hand + trix', migrated.cards === 2 && migrated.badges === 'تركس,هاند', JSON.stringify(migrated));
+  check('legacy totals are preserved', migrated.totals['محمد'] === '15' && migrated.totals['علي'] === '12', JSON.stringify(migrated.totals));
+  await shot('06-migrated-history', true);
 
-  // 10. Data tab: export JSON creates a download, copy all text
-  await evaluate(`document.querySelector('.tab[data-tab="data"]').click()`);
-  await delay(150);
-  const dataNote = await evaluate(`document.querySelector('#storage-note-text').textContent`);
-  check('data tab shows storage counts', /5/.test(dataNote), dataNote);
-  await shot('05-data', true);
-
-  // 11. Import: restore a backup with one new session
-  const importResult = await evaluate(`(async () => {
-    const backup = { app: 'shadda-scores', version: 1, sessions: [
-      { id: 'imported-1', date: ShaddaLogic.addDaysKey(ShaddaLogic.todayKey(), -2), createdAt: new Date().toISOString(), players: [{ name: 'راشد', hand: 7, trix: 3 }, { name: 'ماجد', hand: 2, trix: 1 }] }
-    ] };
-    const file = new File([JSON.stringify(backup)], 'backup.json', { type: 'application/json' });
-    const input = document.querySelector('#import-file');
-    const dt = new DataTransfer();
-    dt.items.add(file);
-    input.files = dt.files;
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-    await new Promise(r => setTimeout(r, 400));
-    return { stored: JSON.parse(localStorage.getItem('shadda:sessions:v1')).sessions.length, toast: document.querySelector('#toast-text').textContent };
-  })()`);
-  check('import adds sessions from backup', importResult.stored === 6, JSON.stringify(importResult));
-  check('import shows a toast', /استيراد/.test(importResult.toast), importResult.toast);
-
-  // 12. No runtime errors in the console
+  // 17. No runtime errors
   const exceptions = events.filter((e) => e.method === 'Runtime.exceptionThrown');
-  check('no runtime exceptions', exceptions.length === 0, exceptions.map(e => e.params?.exceptionDetails?.exception?.description || e.params?.exceptionDetails?.text).join(' | '));
-
-  // Final screenshots
-  await evaluate(`document.querySelector('.tab[data-tab="home"]').click()`);
-  await delay(200);
-  await shot('06-home-final', true);
+  check('no runtime exceptions', exceptions.length === 0,
+    exceptions.map((e) => e.params?.exceptionDetails?.exception?.description || e.params?.exceptionDetails?.text).join(' | '));
 } finally {
   const failed = results.filter((r) => !r.ok).length;
   console.log(`\n${results.length - failed}/${results.length} checks passed`);

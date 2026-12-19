@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>شدّة — حاسبة نقاط اللاعبين</title>
-  <meta name="description" content="حاسبة نقاط لعبة الشدّة: أضف اللاعبين، احتسب نقاط الهاند والتركس، وتابع الفائز في اليوم والأسبوع والشهر.">
+  <meta name="description" content="حاسبة نقاط لعبة الشدّة: أضف اللاعبين، احتسب الهاند والتركس، وتابع الفائز في اليوم والأسبوع والشهر.">
   <meta name="theme-color" content="#0f1216" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#f4f1ea" media="(prefers-color-scheme: light)">
   <meta name="mobile-web-app-capable" content="yes">
@@ -90,9 +90,6 @@
       <symbol id="i-save" viewBox="0 0 24 24">
         <path d="M5 4h11l3 3v13H5V4Z"/><path d="M8 4v5h7V4"/><path d="M8 20v-6h8v6"/>
       </symbol>
-      <symbol id="i-flame" viewBox="0 0 24 24">
-        <path d="M12 3c1 4 5 5.5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-4 3-5.5.5 1.5 1 2 2 2.5 0-2.5-.5-5 0-7Z"/>
-      </symbol>
       <symbol id="i-cards" viewBox="0 0 24 24">
         <rect x="8" y="3" width="10" height="14" rx="2" transform="rotate(10 13 10)"/>
         <rect x="4" y="6" width="10" height="14" rx="2" transform="rotate(-8 9 13)"/>
@@ -100,10 +97,56 @@
       <symbol id="i-lock" viewBox="0 0 24 24">
         <rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>
       </symbol>
+      <symbol id="i-logout" viewBox="0 0 24 24">
+        <path d="M14 4h5v16h-5"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h10"/>
+      </symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24">
+        <path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/><path d="m9 12 2 2 4-4"/>
+      </symbol>
     </defs>
   </svg>
 
-  <div class="app">
+  <!-- ============================ Auth screen ============================ -->
+  <section class="auth-screen" id="auth-screen" aria-labelledby="auth-title" hidden>
+    <div class="auth-card">
+      <div class="auth-brand">
+        <img class="brand-logo" src="assets/icons/icon-192.png" alt="" width="64" height="64">
+        <div>
+          <div class="brand-name">شدّة</div>
+          <div class="brand-sub">حاسبة نقاط اللاعبين</div>
+        </div>
+      </div>
+      <div class="auth-heading">
+        <h1 id="auth-title">تسجيل الدخول</h1>
+        <p id="auth-sub">أدخل اسم المستخدم وكلمة المرور للمتابعة.</p>
+      </div>
+      <form id="auth-form" novalidate>
+        <div class="form-grid">
+          <div class="field">
+            <label for="auth-username">اسم المستخدم</label>
+            <input class="input" id="auth-username" type="text" autocomplete="username" maxlength="24" required>
+          </div>
+          <div class="field">
+            <label for="auth-password">كلمة المرور</label>
+            <input class="input" id="auth-password" type="password" autocomplete="current-password" maxlength="128" required>
+          </div>
+          <div class="field" id="auth-confirm-field" hidden>
+            <label for="auth-confirm">تأكيد كلمة المرور</label>
+            <input class="input" id="auth-confirm" type="password" autocomplete="new-password" maxlength="128">
+          </div>
+          <div class="form-errors" id="auth-errors" role="alert"></div>
+          <button type="submit" class="btn btn-primary auth-submit" id="auth-submit">تسجيل الدخول</button>
+        </div>
+      </form>
+      <p class="auth-note">
+        <svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>
+        الحسابات تُحفظ على هذا الجهاز فقط. أول حساب يُنشأ يكون «مدير» ويمكنه إضافة بقية المستخدمين بصلاحيات مختلفة.
+      </p>
+    </div>
+  </section>
+
+  <!-- ============================ Application ============================ -->
+  <div class="app" id="app-root" hidden>
     <header class="app-head">
       <div class="brand">
         <img class="brand-logo" src="assets/icons/icon-192.png" alt="" width="52" height="52">
@@ -112,10 +155,19 @@
           <div class="brand-sub">حاسبة نقاط اللاعبين</div>
         </div>
       </div>
-      <button type="button" class="icon-btn" id="install-btn" hidden>
-        <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
-        <span class="label">تثبيت</span>
-      </button>
+      <div class="head-actions">
+        <button type="button" class="icon-btn" id="install-btn" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
+          <span class="label">تثبيت</span>
+        </button>
+        <button type="button" class="user-chip" id="user-chip" title="الحساب والمستخدمون">
+          <span class="avatar" id="user-avatar" aria-hidden="true"></span>
+          <span class="user-chip-text">
+            <span id="user-chip-name"></span>
+            <small id="user-chip-role"></small>
+          </span>
+        </button>
+      </div>
     </header>
 
     <nav class="tabs" role="tablist" aria-label="أقسام التطبيق">
@@ -141,9 +193,8 @@
 
       <!-- ============================ Home ============================ -->
       <section class="panel" id="panel-home" role="tabpanel" aria-labelledby="tab-home" tabindex="0" data-panel="home">
-        <div style="display:flex; flex-direction:column; gap:18px">
+        <div class="stack">
 
-          <!-- Champion -->
           <section class="champion-card" id="champion-card" aria-live="polite" aria-label="الفائز">
             <div class="champion-top">
               <div class="champion-title">
@@ -155,7 +206,6 @@
             <div id="champion-content"></div>
           </section>
 
-          <!-- Leaderboard -->
           <section class="card" aria-labelledby="lb-title">
             <div class="card-head">
               <div>
@@ -183,7 +233,7 @@
                 </button>
               </div>
 
-              <div style="margin-top:14px">
+              <div class="mt-14">
                 <div class="segmented" role="group" aria-label="طريقة الترتيب">
                   <button type="button" data-metric="total" aria-pressed="true">مجموع النقاط</button>
                   <button type="button" data-metric="wins" aria-pressed="false">عدد مرات الفوز</button>
@@ -194,7 +244,6 @@
             </div>
           </section>
 
-          <!-- Today's sessions -->
           <section class="card" aria-labelledby="today-title">
             <div class="card-head">
               <div>
@@ -220,12 +269,35 @@
           <div class="card-head">
             <div>
               <h2 class="card-title" id="add-title">جلسة جديدة</h2>
-              <p class="card-sub" id="add-sub">أدخل أسماء اللاعبين ونقاط الهاند والتركس لكل لاعب.</p>
+              <p class="card-sub" id="add-sub">اختر اللعبة أولًا ثم سجّل نقاط اللاعبين.</p>
             </div>
           </div>
           <div class="card-body">
             <form id="session-form" novalidate>
               <div class="form-grid">
+
+                <div class="field">
+                  <span class="field-label" id="game-label">اللعبة</span>
+                  <div class="game-picker" role="radiogroup" aria-labelledby="game-label" id="game-picker">
+                    <button type="button" class="game-option" data-game="hand" role="radio" aria-checked="false">
+                      <span class="game-mark hand" aria-hidden="true"></span>
+                      <span class="game-text">
+                        <strong>هاند</strong>
+                        <small>تسجيل نقاط جولة الهاند</small>
+                      </span>
+                      <svg class="icon game-check" aria-hidden="true"><use href="#i-check"/></svg>
+                    </button>
+                    <button type="button" class="game-option" data-game="trix" role="radio" aria-checked="false">
+                      <span class="game-mark trix" aria-hidden="true"></span>
+                      <span class="game-text">
+                        <strong>تركس</strong>
+                        <small>تسجيل نقاط جولة التركس</small>
+                      </span>
+                      <svg class="icon game-check" aria-hidden="true"><use href="#i-check"/></svg>
+                    </button>
+                  </div>
+                </div>
+
                 <div class="field">
                   <label for="session-date">تاريخ الجلسة</label>
                   <div class="date-wrap">
@@ -235,7 +307,9 @@
                   <span class="hint" id="date-hint"></span>
                 </div>
 
-                <div class="field">
+                <p class="pick-hint" id="pick-hint">اختر اللعبة أولًا (هاند أو تركس) ثم أدخل أسماء اللاعبين ونقاطهم.</p>
+
+                <div class="field" id="players-field" hidden>
                   <span class="field-label" id="players-label">اللاعبون والنقاط</span>
                   <div class="player-rows" id="player-rows" role="group" aria-labelledby="players-label"></div>
                   <div>
@@ -269,7 +343,7 @@
           <div class="card-head">
             <div>
               <h2 class="card-title" id="history-title">سجل النتائج</h2>
-              <p class="card-sub">كل الجلسات المحفوظة، مقسمة إلى هاند وتركس.</p>
+              <p class="card-sub">كل الجلسات المحفوظة، كل جولة على حدة (هاند أو تركس).</p>
             </div>
           </div>
           <div class="card-body">
@@ -293,67 +367,121 @@
 
       <!-- ============================ Data ============================ -->
       <section class="panel" id="panel-data" role="tabpanel" aria-labelledby="tab-data" tabindex="0" data-panel="data" hidden>
-        <section class="card" aria-labelledby="data-title">
-          <div class="card-head">
-            <div>
-              <h2 class="card-title" id="data-title">البيانات والنسخ الاحتياطي</h2>
-              <p class="card-sub">نتائجك محفوظة على هذا الجهاز فقط. احتفظ بنسخة احتياطية من وقت لآخر.</p>
-            </div>
-          </div>
-          <div class="card-body">
-            <div class="data-grid">
-              <div class="data-tool">
-                <h3>تنزيل نسخة احتياطية</h3>
-                <p>ملف JSON يحتوي كل الجلسات — يمكن استعادته لاحقًا أو نقله لجهاز آخر.</p>
-                <button type="button" class="btn btn-sm" id="export-json">
-                  <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
-                  تنزيل JSON
-                </button>
-              </div>
-              <div class="data-tool">
-                <h3>استعادة نسخة</h3>
-                <p>استورد ملف JSON سبق تصديره من هذا التطبيق. الجلسات المكررة تُتخطى.</p>
-                <span class="btn btn-sm file-btn">
-                  <svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>
-                  اختيار ملف
-                  <input type="file" id="import-file" accept="application/json,.json" aria-label="ملف النسخة الاحتياطية">
-                </span>
-              </div>
-              <div class="data-tool">
-                <h3>تصدير CSV</h3>
-                <p>جدول بكل اللاعبين في كل الجلسات — يفتح في Excel أو Google Sheets.</p>
-                <button type="button" class="btn btn-sm" id="export-csv">
-                  <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
-                  تنزيل CSV
-                </button>
-              </div>
-              <div class="data-tool">
-                <h3>نسخ كل النتائج</h3>
-                <p>نسخ السجل كامل كنص جاهز للمشاركة في واتساب أو أي تطبيق محادثة.</p>
-                <button type="button" class="btn btn-sm" id="copy-all">
-                  <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
-                  نسخ النص
-                </button>
-              </div>
-              <div class="data-tool">
-                <h3>حذف كل البيانات</h3>
-                <p>حذف كل الجلسات المحفوظة على هذا الجهاز نهائيًا. صدّر نسخة أولًا.</p>
-                <button type="button" class="btn btn-sm btn-danger" id="clear-all">
-                  <svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>
-                  حذف الكل
-                </button>
-              </div>
-            </div>
+        <div class="stack">
 
-            <div class="storage-note">
-              <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
+          <section class="card" aria-labelledby="account-title">
+            <div class="card-head">
               <div>
-                <b>أين تُحفظ النتائج؟</b>
-                <p id="storage-note-text">داخل متصفح هذا الجهاز (localStorage)، ولا تُرسل إلى أي خادم. لا تحذف بيانات المتصفح دون تصدير نسخة احتياطية.</p>
+                <h2 class="card-title" id="account-title">الحساب والمستخدمون</h2>
+                <p class="card-sub">صلاحيتك تحدد ما يمكنك فعله في التطبيق.</p>
               </div>
             </div>
-          </div>
-        </section>
+            <div class="card-body">
+              <div class="account-current" id="account-current"></div>
+
+              <div class="users-admin" id="users-admin" hidden>
+                <h3 class="section-title">
+                  <svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>
+                  إدارة المستخدمين
+                </h3>
+                <ul class="users-list" id="users-list"></ul>
+
+                <details class="add-user" id="add-user-panel">
+                  <summary>إضافة مستخدم جديد</summary>
+                  <form id="user-form" novalidate>
+                    <div class="form-grid">
+                      <div class="field">
+                        <label for="new-username">اسم المستخدم</label>
+                        <input class="input" id="new-username" type="text" autocomplete="off" maxlength="24">
+                      </div>
+                      <div class="field">
+                        <label for="new-user-password">كلمة المرور</label>
+                        <input class="input" id="new-user-password" type="password" autocomplete="new-password" maxlength="128">
+                      </div>
+                      <div class="field">
+                        <label for="new-user-role">الصلاحية</label>
+                        <select class="input" id="new-user-role"></select>
+                      </div>
+                      <div class="form-errors" id="user-form-errors" role="alert"></div>
+                      <button type="submit" class="btn btn-primary">
+                        <svg class="icon" aria-hidden="true"><use href="#i-user-plus"/></svg>
+                        إضافة المستخدم
+                      </button>
+                    </div>
+                  </form>
+                </details>
+              </div>
+
+              <p class="local-auth-note">
+                <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
+                هذه حسابات محلية على هذا المتصفح فقط (وليست نظامًا أمنيًا مركزيًا)، والبيانات مشتركة بين جميع المستخدمين على هذا الجهاز.
+              </p>
+            </div>
+          </section>
+
+          <section class="card" id="data-tools-card" aria-labelledby="data-title">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title" id="data-title">البيانات والنسخ الاحتياطي</h2>
+                <p class="card-sub">النتائج محفوظة على هذا الجهاز فقط. احتفظ بنسخة احتياطية من وقت لآخر.</p>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="data-grid">
+                <div class="data-tool">
+                  <h3>تنزيل نسخة احتياطية</h3>
+                  <p>ملف JSON يحتوي كل الجلسات — يمكن استعادته لاحقًا أو نقله لجهاز آخر.</p>
+                  <button type="button" class="btn btn-sm" id="export-json">
+                    <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
+                    تنزيل JSON
+                  </button>
+                </div>
+                <div class="data-tool">
+                  <h3>استعادة نسخة</h3>
+                  <p>استورد ملف JSON سبق تصديره من هذا التطبيق. الجلسات المكررة تُتخطى.</p>
+                  <span class="btn btn-sm file-btn">
+                    <svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>
+                    اختيار ملف
+                    <input type="file" id="import-file" accept="application/json,.json" aria-label="ملف النسخة الاحتياطية">
+                  </span>
+                </div>
+                <div class="data-tool">
+                  <h3>تصدير CSV</h3>
+                  <p>جدول بكل اللاعبين في كل الجلسات — يفتح في Excel أو Google Sheets.</p>
+                  <button type="button" class="btn btn-sm" id="export-csv">
+                    <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
+                    تنزيل CSV
+                  </button>
+                </div>
+                <div class="data-tool">
+                  <h3>نسخ كل النتائج</h3>
+                  <p>نسخ السجل كامل كنص جاهز للمشاركة في واتساب أو أي تطبيق محادثة.</p>
+                  <button type="button" class="btn btn-sm" id="copy-all">
+                    <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
+                    نسخ النص
+                  </button>
+                </div>
+                <div class="data-tool">
+                  <h3>حذف كل البيانات</h3>
+                  <p>حذف كل الجلسات المحفوظة على هذا الجهاز نهائيًا. صدّر نسخة أولًا.</p>
+                  <button type="button" class="btn btn-sm btn-danger" id="clear-all">
+                    <svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>
+                    حذف الكل
+                  </button>
+                </div>
+              </div>
+
+              <div class="storage-note">
+                <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
+                <div>
+                  <b>أين تُحفظ النتائج؟</b>
+                  <p id="storage-note-text">داخل متصفح هذا الجهاز (localStorage)، ولا تُرسل إلى أي خادم.</p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+        </div>
       </section>
 
     </main>
@@ -401,7 +529,7 @@
         </button>
       </div>
       <div class="modal-body">
-        <p id="confirm-text" style="color:var(--muted); font-size:14.5px"></p>
+        <p id="confirm-text" class="muted-text"></p>
       </div>
       <div class="modal-foot">
         <button type="button" class="btn btn-danger" id="confirm-yes">تأكيد الحذف</button>
@@ -409,6 +537,10 @@
       </div>
     </div>
   </dialog>
+
+  <noscript>
+    <p style="padding:16px;text-align:center">شدّة يحتاج تشغيل JavaScript في المتصفح.</p>
+  </noscript>
 
   <script src="js/logic.js" defer></script>
   <script src="js/app.js" defer></script>

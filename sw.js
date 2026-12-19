@@ -1,7 +1,7 @@
 /* Shadda Scores service worker: offline support after the first visit. */
 'use strict';
 
-var CACHE = 'shadda-v1';
+var CACHE = 'shadda-v2';
 var CORE = [
   './',
   'index.html',
@@ -9,8 +9,10 @@ var CORE = [
   'js/logic.js',
   'js/app.js',
   'manifest.webmanifest',
+  'assets/icons/icon.svg',
   'assets/icons/icon-192.png',
   'assets/icons/icon-512.png',
+  'assets/icons/apple-touch-icon.png',
   'assets/fonts/IBMPlexSansArabic-400-arabic.woff2',
   'assets/fonts/IBMPlexSansArabic-400-latin.woff2',
   'assets/fonts/IBMPlexSansArabic-500-arabic.woff2',
@@ -49,33 +51,27 @@ self.addEventListener('fetch', function (event) {
   var url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then(function (response) {
-          var copy = response.clone();
-          caches.open(CACHE).then(function (cache) { cache.put('index.html', copy); });
-          return response;
-        })
-        .catch(function () {
-          return caches.match('index.html').then(function (cached) {
-            return cached || caches.match('./');
-          });
-        })
-    );
-    return;
-  }
-
+  // Network-first for everything so updates arrive immediately when online,
+  // with the cache as the offline fallback.
   event.respondWith(
-    caches.match(request).then(function (cached) {
-      if (cached) return cached;
-      return fetch(request).then(function (response) {
+    fetch(request)
+      .then(function (response) {
         if (response && response.ok) {
           var copy = response.clone();
           caches.open(CACHE).then(function (cache) { cache.put(request, copy); });
         }
         return response;
-      });
-    })
+      })
+      .catch(function () {
+        return caches.match(request).then(function (cached) {
+          if (cached) return cached;
+          if (request.mode === 'navigate') {
+            return caches.match('index.html').then(function (page) {
+              return page || caches.match('./');
+            });
+          }
+          return Response.error();
+        });
+      })
   );
 });
