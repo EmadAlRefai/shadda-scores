@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="شدّة">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="0%" r="95%">
+      <stop offset="0" stop-color="#2b2513"/>
+      <stop offset="0.55" stop-color="#151a21"/>
+      <stop offset="1" stop-color="#0f1216"/>
+    </radialGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fbf8f1"/>
+      <stop offset="1" stop-color="#e9e2d2"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd166"/>
+      <stop offset="1" stop-color="#f0a916"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" fill="url(#glow)"/>
+  <circle cx="256" cy="256" r="190" fill="none" stroke="#ffc145" stroke-opacity="0.10" stroke-width="2"/>
+
+  <!-- back card -->
+  <g transform="rotate(-13 201 330)">
+    <rect x="118" y="212" width="166" height="236" rx="22" fill="url(#card)" stroke="#d9cfb8" stroke-width="2"/>
+    <rect x="132" y="226" width="138" height="208" rx="14" fill="none" stroke="#f0a916" stroke-opacity="0.55" stroke-width="3"/>
+    <path d="M201 292l24 38-24 38-24-38z" fill="#f0a916"/>
+    <circle cx="201" cy="252" r="7" fill="#0f8f84" opacity="0.75"/>
+    <circle cx="201" cy="408" r="7" fill="#0f8f84" opacity="0.75"/>
+  </g>
+
+  <!-- front card -->
+  <g transform="rotate(10 311 340)">
+    <rect x="228" y="222" width="166" height="236" rx="22" fill="url(#card)" stroke="#d9cfb8" stroke-width="2"/>
+    <rect x="242" y="236" width="138" height="208" rx="14" fill="none" stroke="#0f8f84" stroke-opacity="0.5" stroke-width="3"/>
+    <path d="M311 392c-30-24-46-44-46-62 0-15 12-26 26-26 9 0 16 5 20 11 4-6 11-11 20-11 14 0 26 11 26 26 0 18-16 38-46 62z" fill="#e5484d"/>
+    <circle cx="311" cy="268" r="7" fill="#f0a916"/>
+  </g>
+
+  <!-- trophy -->
+  <g>
+    <path d="M226 74h60v20c0 30-13 52-30 52s-30-22-30-52z" fill="url(#gold)"/>
+    <path d="M226 84h-18a12 12 0 0 0 0 24h6" fill="none" stroke="#ffc145" stroke-width="10" stroke-linecap="round"/>
+    <path d="M286 84h18a12 12 0 0 1 0 24h-6" fill="none" stroke="#ffc145" stroke-width="10" stroke-linecap="round"/>
+    <rect x="249" y="142" width="14" height="18" rx="4" fill="#f0a916"/>
+    <rect x="231" y="160" width="50" height="11" rx="5.5" fill="url(#gold)"/>
+    <rect x="219" y="171" width="74" height="11" rx="5.5" fill="url(#gold)"/>
+    <circle cx="243" cy="86" r="4" fill="#fff" opacity="0.75"/>
+  </g>
+</svg>

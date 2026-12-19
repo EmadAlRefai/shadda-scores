@@ -1,0 +1,5 @@
+node_modules/
+tests/screenshots/
+*.zip
+Thumbs.db
+.DS_Store
